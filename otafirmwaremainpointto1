@@ -1,0 +1,127 @@
+#include <ESP8266WiFi.h>
+#include <ESP8266httpUpdate.h>
+#include <WiFiClientSecure.h>
+#include <Wire.h>
+#include <Adafruit_GFX.h>
+#include <Adafruit_SSD1306.h>
+
+// --- WiFi Credentials ---
+const char* ssid = "Galaxy";
+const char* password = "wifi1234";
+
+// --- Firmware Versioning ---
+#define FIRMWARE_VERSION "v1.0" 
+
+// --- OTA Update URL ---
+const String firmware_url = "https://github.com/iotrrsc-rgb/ESP32-OTA-Firmware/firmware1.bin";
+
+// --- OLED Display Setup ---
+#define SCREEN_WIDTH 128
+#define SCREEN_HEIGHT 64
+#define OLED_RESET -1 
+Adafruit_SSD1306 display(SCREEN_WIDTH, SCREEN_HEIGHT, &Wire, OLED_RESET);
+
+// --- Timer Variables ---
+unsigned long previousMillis = 0;
+// Timer set to 1 minute (60,000 milliseconds) for testing.
+// Real project ke liye isko 86400000 (24 hours) ya apni marzi se set kar lena.
+const long updateInterval = 60000; 
+
+void setup() {
+  Serial.begin(115200);
+  delay(100);
+
+  // 1. Initialize OLED
+  if(!display.begin(SSD1306_SWITCHCAPVCC, 0x3C)) {
+    Serial.println(F("SSD1306 allocation failed"));
+  } else {
+    display.clearDisplay();
+    display.setTextSize(1);
+    display.setTextColor(WHITE);
+    
+    // Print Hello & Version
+    display.setCursor(0, 10);
+    display.print("Hello! Version: ");
+    display.println(FIRMWARE_VERSION);
+    display.display();
+  }
+
+  // 2. Connect to WiFi
+  connectToWiFi();
+}
+
+void loop() {
+  unsigned long currentMillis = millis();
+
+  // --- NON-BLOCKING OTA CHECK ---
+  // Yeh if-condition tabhi chalegi jab 'updateInterval' ka time poora hoga
+  if (currentMillis - previousMillis >= updateInterval) {
+    previousMillis = currentMillis; // Timer reset karein
+    
+    // Update check karne se pehle ensure karein ki WiFi connected hai
+    if (WiFi.status() == WL_CONNECTED) {
+      performOTAUpdate();
+    } else {
+      Serial.println("WiFi disconnected! Update check skipped.");
+    }
+  }
+
+  // --- AAPKA MAIN CODE YAHAN AAYEGA ---
+  // Yahan aap apne sensors ka data read kar sakte hain ya OLED update kar sakte hain.
+  // Kyunki humne delay() use nahi kiya hai, yeh loop bahot fast chalega.
+  
+}
+
+void connectToWiFi() {
+  Serial.print("Connecting to WiFi");
+  WiFi.begin(ssid, password);
+  
+  while (WiFi.status() != WL_CONNECTED) {
+    delay(500);
+    Serial.print(".");
+  }
+  
+  Serial.println("\nWiFi connected");
+  
+  display.setCursor(0, 30);
+  display.println("WiFi Connected!");
+  display.display();
+}
+
+void performOTAUpdate() {
+  Serial.println("Checking for OTA Updates...");
+  
+  // Optional: OLED par update status dikhane ke liye
+  display.fillRect(0, 45, 128, 20, BLACK); // Purana text clear karne ke liye
+  display.setCursor(0, 50);
+  display.println("Checking Update...");
+  display.display();
+
+  WiFiClientSecure client;
+  client.setInsecure(); // SSL certificate bypass karne ke liye
+
+  t_httpUpdate_return ret = ESPhttpUpdate.update(client, firmware_url);
+
+  switch (ret) {
+    case HTTP_UPDATE_FAILED:
+      Serial.printf("HTTP_UPDATE_FAILED Error (%d): %s\n", ESPhttpUpdate.getLastError(), ESPhttpUpdate.getLastErrorString().c_str());
+      display.fillRect(0, 45, 128, 20, BLACK);
+      display.setCursor(0, 50);
+      display.print("Update Failed!");
+      display.display();
+      break;
+
+    case HTTP_UPDATE_NO_UPDATES:
+      Serial.println("No Updates available.");
+      display.fillRect(0, 45, 128, 20, BLACK);
+      display.setCursor(0, 50);
+      display.print("Up to date!");
+      display.display();
+      break;
+
+    case HTTP_UPDATE_OK:
+      Serial.println("Update Successful!");
+      // Successful update ke baad device auto-restart ho jayega
+      break;
+  }
+}
